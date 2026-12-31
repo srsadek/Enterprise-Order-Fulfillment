@@ -8,19 +8,18 @@ namespace OrderIngest.Api.Repositories;
 
 public sealed class OrderQueryRepository(ISpannerDbExecutor db)
 {
+    /// <summary>Loads the order, its items and reservations, or returns null if the order does not exist.</summary>
     public async Task<OrderStatusResponse?> GetOrderByIdAsync(string orderId, CancellationToken ct)
     {
         var orderParam = new SpannerParameterCollection { { "orderId", SpannerDbType.String, orderId } };
 
         var orderRow = await db.QuerySingleOrDefaultAsync(
-            """
-            SELECT OrderId, CorrelationId, CustomerId, CustomerEmail, CustomerTier,
-                   PaymentMethod, Currency, Subtotal, TaxAmount, TotalAmount,
-                   ShippingStreet, ShippingCity, ShippingState, ShippingPostalCode, ShippingCountry,
-                   Status, SubmittedAtUtc, ProcessedAtUtc
-            FROM Orders
-            WHERE OrderId = @orderId
-            """,
+            @"SELECT OrderId, CorrelationId, CustomerId, CustomerEmail, CustomerTier,
+                     PaymentMethod, Currency, Subtotal, TaxAmount, TotalAmount,
+                     ShippingStreet, ShippingCity, ShippingState, ShippingPostalCode, ShippingCountry,
+                     Status, SubmittedAtUtc, ProcessedAtUtc
+              FROM Orders
+              WHERE OrderId = @orderId",
             r => new
             {
                 OrderId = r.GetFieldValue<string>("OrderId"),
@@ -50,12 +49,10 @@ public sealed class OrderQueryRepository(ISpannerDbExecutor db)
             return null;
 
         var items = await db.QueryAsync(
-            """
-            SELECT LineNumber, Sku, ProductName, Quantity, UnitPrice, LineTotal, PreferredWarehouseRegion
-            FROM OrderItems
-            WHERE OrderId = @orderId
-            ORDER BY LineNumber
-            """,
+            @"SELECT LineNumber, Sku, ProductName, Quantity, UnitPrice, LineTotal, PreferredWarehouseRegion
+              FROM OrderItems
+              WHERE OrderId = @orderId
+              ORDER BY LineNumber",
             r => new OrderLineItemResponse(
                 LineNumber: r.GetFieldValue<long>("LineNumber"),
                 Sku: r.GetFieldValue<string>("Sku"),
@@ -68,12 +65,10 @@ public sealed class OrderQueryRepository(ISpannerDbExecutor db)
             ct: ct);
 
         var reservations = await db.QueryAsync(
-            """
-            SELECT ReservationId, Sku, WarehouseRegion, QuantityReserved, Status, FailureReason, ReservedAtUtc
-            FROM InventoryReservations
-            WHERE OrderId = @orderId
-            ORDER BY ReservedAtUtc
-            """,
+            @"SELECT ReservationId, Sku, WarehouseRegion, QuantityReserved, Status, FailureReason, ReservedAtUtc
+              FROM InventoryReservations
+              WHERE OrderId = @orderId
+              ORDER BY ReservedAtUtc",
             r => new InventoryReservationResponse(
                 ReservationId: r.GetFieldValue<string>("ReservationId"),
                 Sku: r.GetFieldValue<string>("Sku"),

@@ -1,4 +1,4 @@
-﻿using Google.Cloud.Spanner.Data;
+using Google.Cloud.Spanner.Data;
 using Shared.Contracts.Events;
 using Shared.Data;
 using Shared.Data.Spanner;
@@ -7,11 +7,13 @@ namespace InventoryReservation.Worker.Repositories;
 
 public sealed class SpannerInventoryRepository(ISpannerDbExecutor dbExecutor)
 {
+    /// <summary>Reserves all requested stock or records a shortage. A repeated order ID leaves stock unchanged.</summary>
     public async Task<string> ReserveInventoryAsync(OrderConfirmedEvent order, CancellationToken cancellationToken)
     {
         return await dbExecutor.ExecuteInTransactionAsync(async tx =>
         {
-            // STEP 1: Idempotency Check
+            // A relay retry can send the same confirmation with a new Pub/Sub message ID.
+            // Check OrderId in the stock transaction so a replay cannot reserve inventory twice.
             var existingStatus = await dbExecutor.QuerySingleOrDefaultAsync(
                 "SELECT Status FROM InventoryReservations WHERE OrderId = @orderId LIMIT 1",
                 reader => reader.GetString(0),
@@ -30,11 +32,9 @@ public sealed class SpannerInventoryRepository(ISpannerDbExecutor dbExecutor)
             foreach (var item in order.Items)
             {
                 var row = await dbExecutor.QuerySingleOrDefaultAsync(
-                    """
-                    SELECT AvailableQuantity, ReservedQuantity
-                    FROM InventoryStock
-                    WHERE Sku = @sku AND WarehouseRegion = @region
-                    """,
+                    @"SELECT AvailableQuantity, ReservedQuantity
+                      FROM InventoryStock
+                      WHERE Sku = @sku AND WarehouseRegion = @region",
                     reader => (Available: reader.GetInt64(0), Reserved: reader.GetInt64(1), Found: true),
                     new SpannerParameterCollection
                     {
@@ -70,13 +70,11 @@ public sealed class SpannerInventoryRepository(ISpannerDbExecutor dbExecutor)
             foreach (var snap in stockSnapshots)
             {
                 await dbExecutor.ExecuteDmlAsync(
-                    """
-                    UPDATE InventoryStock
-                    SET AvailableQuantity = @newAvailable,
-                        ReservedQuantity = @newReserved,
-                        UpdatedAtUtc = @updatedAtUtc
-                    WHERE Sku = @sku AND WarehouseRegion = @region
-                    """,
+                    @"UPDATE InventoryStock
+                      SET AvailableQuantity = @newAvailable,
+                          ReservedQuantity = @newReserved,
+                          UpdatedAtUtc = @updatedAtUtc
+                      WHERE Sku = @sku AND WarehouseRegion = @region",
                     new SpannerParameterCollection
                     {
                         { "newAvailable", SpannerDbType.Int64, snap.Available - snap.RequestedQty },
@@ -100,9 +98,95 @@ public sealed class SpannerInventoryRepository(ISpannerDbExecutor dbExecutor)
         }, cancellationToken);
     }
 
-    private Task InsertReservationAuditAsync(
-        SpannerTransaction tx, OrderConfirmedEvent order, string sku,
-        string region, int quantity, string status, string? failureReason, CancellationToken ct)
+    /// <summary>Returns reserved units to available stock when processing a cancellation.</summary>
+    public async Task<string> ReleaseInventoryAsync(OrderCancelledEvent cancelled, CancellationToken cancellationToken)
+    {
+        return await dbExecutor.ExecuteInTransactionAsync(async tx =>
+        {
+            var currentOrderStatus = await dbExecutor.QuerySingleOrDefaultAsync(
+                "SELECT Status FROM Orders WHERE OrderId = @orderId",
+                reader => reader.GetString(0),
+                new SpannerParameterCollection { { "orderId", SpannerDbType.String, cancelled.OrderId } },
+                tx,
+                cancellationToken);
+
+            if (string.IsNullOrEmpty(currentOrderStatus))
+                return "NOT_FOUND";
+
+            if (string.Equals(currentOrderStatus, "CANCELLED", StringComparison.Ordinal))
+                return "CANCELLED";
+
+            var reservedRows = await dbExecutor.QueryAsync(
+                @"SELECT ReservationId, Sku, WarehouseRegion, QuantityReserved
+                  FROM InventoryReservations
+                  WHERE OrderId = @orderId AND Status = 'RESERVED'",
+                r => (
+                    ReservationId: r.GetFieldValue<string>("ReservationId"),
+                    Sku: r.GetFieldValue<string>("Sku"),
+                    Region: r.GetFieldValue<string>("WarehouseRegion"),
+                    Quantity: r.GetFieldValue<long>("QuantityReserved")),
+                new SpannerParameterCollection { { "orderId", SpannerDbType.String, cancelled.OrderId } },
+                tx,
+                cancellationToken);
+
+            var now = DateTime.UtcNow;
+
+            foreach (var row in reservedRows)
+            {
+                var stock = await dbExecutor.QuerySingleOrDefaultAsync(
+                    @"SELECT AvailableQuantity, ReservedQuantity
+                      FROM InventoryStock
+                      WHERE Sku = @sku AND WarehouseRegion = @region",
+                    r => (Available: r.GetInt64(0), Reserved: r.GetInt64(1), Found: true),
+                    new SpannerParameterCollection
+                    {
+                        { "sku", SpannerDbType.String, row.Sku },
+                        { "region", SpannerDbType.String, row.Region }
+                    },
+                    tx,
+                    cancellationToken);
+
+                if (stock.Found)
+                {
+                    await dbExecutor.ExecuteDmlAsync(
+                        @"UPDATE InventoryStock
+                          SET AvailableQuantity = @newAvailable,
+                              ReservedQuantity = @newReserved,
+                              UpdatedAtUtc = @updatedAtUtc
+                          WHERE Sku = @sku AND WarehouseRegion = @region",
+                        new SpannerParameterCollection
+                        {
+                            { "newAvailable", SpannerDbType.Int64, stock.Available + row.Quantity },
+                            { "newReserved", SpannerDbType.Int64, Math.Max(0L, stock.Reserved - row.Quantity) },
+                            { "updatedAtUtc", SpannerDbType.Timestamp, now },
+                            { "sku", SpannerDbType.String, row.Sku },
+                            { "region", SpannerDbType.String, row.Region }
+                        },
+                        tx,
+                        cancellationToken);
+                }
+
+                await dbExecutor.ExecuteDmlAsync(
+                    @"UPDATE InventoryReservations
+                      SET Status = 'RELEASED',
+                          ReservedAtUtc = @releasedAtUtc
+                      WHERE ReservationId = @reservationId",
+                    new SpannerParameterCollection
+                    {
+                        { "releasedAtUtc", SpannerDbType.Timestamp, now },
+                        { "reservationId", SpannerDbType.String, row.ReservationId }
+                    },
+                    tx,
+                    cancellationToken);
+            }
+
+            await UpdateOrderStatusAsync(tx, cancelled.OrderId, "CANCELLED", cancellationToken);
+            return "CANCELLED";
+        }, cancellationToken);
+    }
+
+    private Task InsertReservationAuditAsync(SpannerTransaction tx, OrderConfirmedEvent order, string sku, string region, int quantity, string status,
+        string? failureReason, CancellationToken ct)
     {
         var reservationId = $"RES-{Guid.NewGuid():N}"[..16].ToUpperInvariant();
 
@@ -124,8 +208,7 @@ public sealed class SpannerInventoryRepository(ISpannerDbExecutor dbExecutor)
             ct);
     }
 
-    private Task UpdateOrderStatusAsync(
-        SpannerTransaction tx, string orderId, string newStatus, CancellationToken ct)
+    private Task UpdateOrderStatusAsync(SpannerTransaction tx, string orderId, string newStatus, CancellationToken ct)
     {
         return dbExecutor.ExecuteDmlAsync(
             "UPDATE Orders SET Status = @status, ProcessedAtUtc = @processedAtUtc WHERE OrderId = @orderId",

@@ -10,9 +10,10 @@ var builder = Host.CreateApplicationBuilder(args);
 
 var projectId = Environment.GetEnvironmentVariable("GCP_PROJECT_ID") ?? GcpTopology.DefaultProjectId;
 
-// 1. Spanner connection builder
+// 1. Spanner connection & repositories
 builder.Services.AddSpannerExecutor(GcpTopology.GetSpannerConnectionString(projectId));
 builder.Services.AddSingleton<SpannerOrderRepository>();
+builder.Services.AddSingleton<SpannerOutboxRepository>();
 
 // 2. Pub/Sub Subscriber (consumes orders-submitted)
 builder.Services.AddSingleton(_ => new SubscriberClientBuilder
@@ -40,7 +41,9 @@ builder.Services.AddSingleton(sp =>
 });
 
 builder.Services.AddSingleton<OrderProcessingHandler>();
+builder.Services.AddSingleton<OutboxRelayProcessor>();
 builder.Services.AddHostedService<OrderSubscriptionWorker>();
+builder.Services.AddHostedService<OutboxRelayWorker>();
 
 var host = builder.Build();
 await host.RunAsync();

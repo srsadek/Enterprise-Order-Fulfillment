@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\OrderProcessor.Worker\OrderProcessor.Worker.csproj" />
     <ProjectReference Include="..\..\src\OrderIngest.Api\OrderIngest.Api.csproj" />
     <ProjectReference Include="..\..\src\Shared.Contracts\Shared.Contracts.csproj" />
   </ItemGroup>

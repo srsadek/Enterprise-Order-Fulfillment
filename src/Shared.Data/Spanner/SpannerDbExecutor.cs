@@ -10,8 +10,9 @@ public sealed class SpannerDbExecutor(string connectionString) : ISpannerDbExecu
         EmulatorDetection = EmulatorDetection.EmulatorOnly
     };
 
-    public async Task<List<T>> QueryAsync<T>(string sql, Func<SpannerDataReader, T> map,
-        SpannerParameterCollection? parameters = null, SpannerTransaction? transaction = null, CancellationToken ct = default)
+    /// <summary>Runs a query and maps each returned row with the supplied function.</summary>
+    public async Task<List<T>> QueryAsync<T>(string sql, Func<SpannerDataReader, T> map, SpannerParameterCollection? parameters = null,
+        SpannerTransaction? transaction = null, CancellationToken ct = default)
     {
         if (transaction is not null)
         {
@@ -26,25 +27,28 @@ public sealed class SpannerDbExecutor(string connectionString) : ISpannerDbExecu
         return await ReadAllAsync(cmd, map, ct);
     }
 
-    public async Task<T?> QuerySingleOrDefaultAsync<T>(string sql, Func<SpannerDataReader, T> map,
-        SpannerParameterCollection? parameters = null, SpannerTransaction? transaction = null, CancellationToken ct = default)
+    /// <summary>Returns the first mapped row, or the default value when the query finds no rows.</summary>
+    public async Task<T?> QuerySingleOrDefaultAsync<T>(string sql, Func<SpannerDataReader, T> map, SpannerParameterCollection? parameters = null,
+        SpannerTransaction? transaction = null, CancellationToken ct = default)
     {
         var results = await QueryAsync(sql, map, parameters, transaction, ct);
         return results.FirstOrDefault();
     }
 
-    public Task<int> ExecuteDmlAsync(string dml, SpannerParameterCollection? parameters = null,
-        SpannerTransaction? transaction = null, CancellationToken ct = default) =>
+    /// <summary>Executes a DML statement and returns the number of affected rows.</summary>
+    public Task<int> ExecuteDmlAsync(string dml, SpannerParameterCollection? parameters = null, SpannerTransaction? transaction = null,
+        CancellationToken ct = default) =>
         ExecuteCommandAsync(conn => conn.CreateDmlCommand(dml, parameters), transaction, ct);
 
-    public Task InsertAsync(string tableName, SpannerParameterCollection columns,
-        SpannerTransaction? transaction = null, CancellationToken ct = default) =>
+    /// <summary>Inserts a row using the supplied column names and values.</summary>
+    public Task InsertAsync(string tableName, SpannerParameterCollection columns, SpannerTransaction? transaction = null, CancellationToken ct = default) =>
         ExecuteCommandAsync(conn => conn.CreateInsertCommand(tableName, columns), transaction, ct);
 
-    public Task UpdateAsync(string tableName, SpannerParameterCollection columns,
-        SpannerTransaction? transaction = null, CancellationToken ct = default) =>
+    /// <summary>Updates a row identified by the primary key in the supplied columns.</summary>
+    public Task UpdateAsync(string tableName, SpannerParameterCollection columns, SpannerTransaction? transaction = null, CancellationToken ct = default) =>
         ExecuteCommandAsync(conn => conn.CreateUpdateCommand(tableName, columns), transaction, ct);
 
+    /// <summary>Runs the callback in a Spanner transaction. Spanner may retry the callback on contention.</summary>
     public async Task ExecuteInTransactionAsync(Func<SpannerTransaction, Task> work, CancellationToken ct = default)
     {
         await using var conn = new SpannerConnection(_connectionStringBuilder);
@@ -52,6 +56,7 @@ public sealed class SpannerDbExecutor(string connectionString) : ISpannerDbExecu
         await conn.RunWithRetriableTransactionAsync(async tx => await work(tx));
     }
 
+    /// <summary>Runs the callback in a Spanner transaction. Spanner may retry the callback on contention.</summary>
     public async Task<TResult> ExecuteInTransactionAsync<TResult>(Func<SpannerTransaction, Task<TResult>> work, CancellationToken ct = default)
     {
         await using var conn = new SpannerConnection(_connectionStringBuilder);
@@ -59,8 +64,7 @@ public sealed class SpannerDbExecutor(string connectionString) : ISpannerDbExecu
         return await conn.RunWithRetriableTransactionAsync(work);
     }
 
-    private async Task<int> ExecuteCommandAsync(Func<SpannerConnection, SpannerCommand> commandFactory,
-        SpannerTransaction? transaction, CancellationToken ct)
+    private async Task<int> ExecuteCommandAsync(Func<SpannerConnection, SpannerCommand> commandFactory, SpannerTransaction? transaction, CancellationToken ct)
     {
         if (transaction is not null)
         {

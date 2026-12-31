@@ -5,10 +5,9 @@ using Shared.Contracts.Events;
 
 namespace InventoryReservation.Worker.Services;
 
-public sealed class InventoryReservationHandler(
-    SpannerInventoryRepository repository,
-    ILogger<InventoryReservationHandler> logger)
+public sealed class InventoryReservationHandler(SpannerInventoryRepository repository, ILogger<InventoryReservationHandler> logger)
 {
+    /// <summary>Processes a confirmation and acknowledges it after the reservation decision is saved.</summary>
     public async Task<SubscriberClient.Reply> HandleMessageAsync(PubsubMessage message, CancellationToken cancellationToken)
     {
         var rawPayload = message.Data.ToStringUtf8();

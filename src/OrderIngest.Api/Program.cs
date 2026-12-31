@@ -9,22 +9,33 @@ using Shared.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 var projectId = Environment.GetEnvironmentVariable("GCP_PROJECT_ID") ?? GcpTopology.DefaultProjectId;
-var topicName = TopicName.FromProjectTopic(projectId, GcpTopology.OrdersSubmittedTopic);
 
-builder.Services.AddSingleton(_ => new PublisherClientBuilder
+builder.Services.AddSingleton(_ =>
 {
-    TopicName = topicName,
-    EmulatorDetection = EmulatorDetection.EmulatorOnly
-}.Build());
+    var submittedPub = new PublisherClientBuilder
+    {
+        TopicName = TopicName.FromProjectTopic(projectId, GcpTopology.OrdersSubmittedTopic),
+        EmulatorDetection = EmulatorDetection.EmulatorOnly
+    }.Build();
+
+    var cancelledPub = new PublisherClientBuilder
+    {
+        TopicName = TopicName.FromProjectTopic(projectId, GcpTopology.OrdersCancelledTopic),
+        EmulatorDetection = EmulatorDetection.EmulatorOnly
+    }.Build();
+
+    return new PubSubOrderPublisher(submittedPub, cancelledPub);
+});
 
 builder.Services.AddSpannerExecutor(GcpTopology.GetSpannerConnectionString(projectId));
 builder.Services.AddSingleton<OrderQueryRepository>();
+builder.Services.AddSingleton<IdempotencyRepository>();
 builder.Services.AddSingleton<OrderEnrichmentService>();
-builder.Services.AddSingleton<PubSubOrderPublisher>();
 
 var app = builder.Build();
 
 app.MapHealthEndpoints();
 app.MapOrderEndpoints();
+app.MapTestDataEndpoints();
 
 app.Run();

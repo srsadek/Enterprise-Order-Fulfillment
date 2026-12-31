@@ -7,12 +7,7 @@ public sealed class OrderEnrichmentServiceTests
 {
     private readonly OrderEnrichmentService _sut = new();
 
-    private static CreateOrderRequest CreateValidRequest(
-        string customerId = "CUST-9001",
-        string customerEmail = "architect@enterprise.io",
-        string customerTier = "enterprise",
-        string currency = "usd",
-        List<OrderItemRequestDto>? items = null) =>
+    private static CreateOrderRequest CreateValidRequest(string customerId = "CUST-9001", string customerEmail = "architect@enterprise.io", string customerTier = "enterprise", string currency = "usd", List<OrderItemRequestDto>? items = null) =>
         new(
             CustomerId: customerId,
             CustomerEmail: customerEmail,
@@ -26,6 +21,7 @@ public sealed class OrderEnrichmentServiceTests
                 new OrderItemRequestDto("SKU-FLASH-002", "4K OLED Monitor", 1, 899.99m, "US-WEST")
             ]);
 
+    /// <summary>Checks that a complete order passes validation.</summary>
     [Fact]
     public void Validate_ReturnsTrue_ForValidOrderRequest()
     {
@@ -37,13 +33,13 @@ public sealed class OrderEnrichmentServiceTests
         Assert.Null(error);
     }
 
+    /// <summary>Checks each required customer field independently.</summary>
     [Theory]
     [InlineData("", "user@enterprise.io", "CustomerId is required.")]
     [InlineData("   ", "user@enterprise.io", "CustomerId is required.")]
     [InlineData("CUST-1", "", "CustomerEmail is required.")]
     [InlineData("CUST-1", "   ", "CustomerEmail is required.")]
-    public void Validate_ReturnsFalse_WhenRequiredCustomerFieldsMissing(
-        string customerId, string customerEmail, string expectedError)
+    public void Validate_ReturnsFalse_WhenRequiredCustomerFieldsMissing(string customerId, string customerEmail, string expectedError)
     {
         var request = CreateValidRequest(customerId: customerId, customerEmail: customerEmail);
 
@@ -53,6 +49,7 @@ public sealed class OrderEnrichmentServiceTests
         Assert.Equal(expectedError, error);
     }
 
+    /// <summary>Checks that an order needs at least one item.</summary>
     [Fact]
     public void Validate_ReturnsFalse_WhenItemsListIsEmpty()
     {
@@ -64,6 +61,7 @@ public sealed class OrderEnrichmentServiceTests
         Assert.Equal("Order must contain at least one item.", error);
     }
 
+    /// <summary>Covers invalid quantity and price boundaries.</summary>
     [Theory]
     [InlineData(0, 10.00)]
     [InlineData(-1, 10.00)]
@@ -81,6 +79,7 @@ public sealed class OrderEnrichmentServiceTests
         Assert.Equal("All items must have a positive quantity and non-negative unit price.", error);
     }
 
+    /// <summary>Checks the submitted totals, tax and normalized metadata.</summary>
     [Fact]
     public void CreateSubmittedEvent_CalculatesTotalsAndNormalizesMetadata()
     {
@@ -99,6 +98,7 @@ public sealed class OrderEnrichmentServiceTests
         Assert.Equal(2, result.Items.Count);
     }
 
+    /// <summary>Checks fallback values for a missing tier and currency.</summary>
     [Fact]
     public void CreateSubmittedEvent_AppliesDefaults_WhenTierAndCurrencyAreBlank()
     {

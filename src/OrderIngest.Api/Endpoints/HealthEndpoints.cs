@@ -2,6 +2,7 @@
 {
     public static class HealthEndpoints
     {
+        /// <summary>Registers the API health check.</summary>
         public static IEndpointRouteBuilder MapHealthEndpoints(this IEndpointRouteBuilder app)
         {
             app.MapGet("/health", () => Results.Ok(new

@@ -10,6 +10,7 @@ namespace EmulatorProvisioner.Services
 {
     public sealed class PubSubProvisioner (string projectId)
     {
+        /// <summary>Creates the topics and subscriptions used by the local services.</summary>
         public async Task ProvisionAsync()
         {
             var publisherClient = await new PublisherServiceApiClientBuilder
@@ -26,6 +27,7 @@ namespace EmulatorProvisioner.Services
             {
             (GcpTopology.OrdersSubmittedTopic, GcpTopology.OrdersSubmittedProcessorSub),
             (GcpTopology.OrdersConfirmedTopic, GcpTopology.OrdersConfirmedInventorySub),
+            (GcpTopology.OrdersCancelledTopic, GcpTopology.OrdersCancelledInventorySub),
             (GcpTopology.OrdersDlqTopic, GcpTopology.OrdersDlqAuditSub)
             };
 
@@ -39,8 +41,7 @@ namespace EmulatorProvisioner.Services
             }
         }
 
-        private static async Task CreateTopicIdempotentAsync(
-        PublisherServiceApiClient client, TopicName topicName, string topicId)
+        private static async Task CreateTopicIdempotentAsync(PublisherServiceApiClient client, TopicName topicName, string topicId)
         {
             try
             {
@@ -53,8 +54,7 @@ namespace EmulatorProvisioner.Services
             }
         }
 
-        private static async Task CreateSubscriptionIdempotentAsync(
-            SubscriberServiceApiClient client, SubscriptionName subName, TopicName topicName, string subId)
+        private static async Task CreateSubscriptionIdempotentAsync(SubscriberServiceApiClient client, SubscriptionName subName, TopicName topicName, string subId)
         {
             try
             {

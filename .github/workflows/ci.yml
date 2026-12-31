@@ -19,7 +19,7 @@ env:
 
 jobs:
   build-test-docker:
-    name: Build, Unit Test & Verify Containers
+    name: Build, Unit Test & Dockerized Reqnroll E2E Suite
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -47,7 +47,19 @@ jobs:
           dotnet test "${{ env.SOLUTION_PATH }}"
           --no-build
           --configuration ${{ env.BUILD_CONFIGURATION }}
+          --filter "Category!=e2e"
           --verbosity normal
 
-      - name: Verify All Docker Compose Images Build
-        run: docker compose -f "${{ env.COMPOSE_FILE }}" build
+      - name: Run Dockerized Reqnroll E2E Test Suite
+        run: >
+          docker compose -f "${{ env.COMPOSE_FILE }}"
+          --profile test
+          up --build --abort-on-container-exit --exit-code-from test-runner
+
+      - name: Dump Container Logs on Failure
+        if: failure()
+        run: docker compose -f "${{ env.COMPOSE_FILE }}" --profile test logs
+
+      - name: Teardown Docker Cluster
+        if: always()
+        run: docker compose -f "${{ env.COMPOSE_FILE }}" --profile test down -v

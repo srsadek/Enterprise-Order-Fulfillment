@@ -5,6 +5,7 @@ namespace EmulatorProvisioner.Services;
 
 public sealed class InventorySeeder(ISpannerDbExecutor db)
 {
+    /// <summary>Loads the initial inventory only when the stock table is empty.</summary>
     public async Task SeedAsync(CancellationToken ct = default)
     {
         Console.WriteLine("[Spanner Seed] Checking existing InventoryStock...");

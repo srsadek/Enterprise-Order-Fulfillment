@@ -7,6 +7,7 @@ public sealed class OrderEnrichmentService
 {
     private const decimal DefaultTaxRate = 0.08m;
 
+    /// <summary>Checks customer and item details and returns the first validation error.</summary>
     public (bool IsValid, string? ErrorMessage) Validate(CreateOrderRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.CustomerId))
@@ -24,6 +25,7 @@ public sealed class OrderEnrichmentService
         return (true, null);
     }
 
+    /// <summary>Builds the submission event with a new order ID, normalized customer details and calculated totals.</summary>
     public OrderSubmittedEvent CreateSubmittedEvent(CreateOrderRequest request, string correlationId)
     {
         var orderId = $"ORD-{Guid.NewGuid():N}"[..16].ToUpperInvariant();
