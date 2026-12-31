@@ -1,5 +1,7 @@
-﻿using Google.Cloud.Spanner.Data;
+using System.Text.Json;
+using Google.Cloud.Spanner.Data;
 using Google.Cloud.Spanner.V1;
+using Shared.Contracts.Constants;
 using Shared.Contracts.Events;
 using Shared.Data.Spanner;
 
@@ -7,11 +9,13 @@ namespace OrderProcessor.Worker.Repositories;
 
 public sealed class SpannerOrderRepository(ISpannerDbExecutor db)
 {
-    public Task<bool> SaveOrderIfNotExistsAsync(OrderSubmittedEvent orderEvent, CancellationToken ct)
+    /// <summary>Commits a new order, its items and its pending confirmation together. Returns false for an existing order ID.</summary>
+    public Task<bool> SaveOrderIfNotExistsAsync(OrderSubmittedEvent orderEvent, OrderConfirmedEvent confirmedEvent, CancellationToken ct)
     {
         return db.ExecuteInTransactionAsync(async tx =>
         {
-            // 1. Idempotency check
+            // A replay can arrive after the published outbox row expires.
+            // Check the durable order ID inside the same transaction as the inserts.
             var existingOrderId = await db.QuerySingleOrDefaultAsync(
                 "SELECT OrderId FROM Orders WHERE OrderId = @orderId",
                 r => r.GetFieldValue<string>("OrderId"),
@@ -20,6 +24,8 @@ public sealed class SpannerOrderRepository(ISpannerDbExecutor db)
 
             if (existingOrderId is not null)
                 return false; // Already persisted
+
+            var now = DateTime.UtcNow;
 
             // 2. Insert parent Order row
             await db.InsertAsync("Orders", new SpannerParameterCollection
@@ -41,7 +47,7 @@ public sealed class SpannerOrderRepository(ISpannerDbExecutor db)
                 { "ShippingCountry", SpannerDbType.String, orderEvent.Address.Country },
                 { "Status", SpannerDbType.String, "ORDER_CREATED" },
                 { "SubmittedAtUtc", SpannerDbType.Timestamp, orderEvent.SubmittedAtUtc },
-                { "ProcessedAtUtc", SpannerDbType.Timestamp, DateTime.UtcNow }
+                { "ProcessedAtUtc", SpannerDbType.Timestamp, now }
             }, tx, ct);
 
             // 3. Insert interleaved OrderItems rows
@@ -62,6 +68,26 @@ public sealed class SpannerOrderRepository(ISpannerDbExecutor db)
                     { "PreferredWarehouseRegion", SpannerDbType.String, item.PreferredWarehouseRegion }
                 }, tx, ct);
             }
+
+            // Testing exposed a gap between saving the order and publishing its confirmation.
+            // Commit both records together so a crash cannot leave an order without a pending event.
+            var outboxId = $"OUT-{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+            var payload = JsonSerializer.Serialize(confirmedEvent);
+
+            await db.InsertAsync("OutboxMessages", new SpannerParameterCollection
+            {
+                { "OutboxId", SpannerDbType.String, outboxId },
+                { "EventType", SpannerDbType.String, nameof(OrderConfirmedEvent) },
+                { "TopicName", SpannerDbType.String, GcpTopology.OrdersConfirmedTopic },
+                { "AggregateId", SpannerDbType.String, orderEvent.OrderId },
+                { "CorrelationId", SpannerDbType.String, orderEvent.CorrelationId },
+                { "Payload", SpannerDbType.String, payload },
+                { "Status", SpannerDbType.String, "PENDING" },
+                { "RetryCount", SpannerDbType.Int64, 0L },
+                { "LastError", SpannerDbType.String, DBNull.Value },
+                { "CreatedAtUtc", SpannerDbType.Timestamp, now },
+                { "PublishedAtUtc", SpannerDbType.Timestamp, DBNull.Value }
+            }, tx, ct);
 
             return true;
         }, ct);

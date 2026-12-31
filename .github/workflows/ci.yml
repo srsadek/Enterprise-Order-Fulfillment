@@ -19,7 +19,7 @@ env:
 
 jobs:
   build-test-docker:
-    name: Build, Unit Test & Verify Containers
+    name: Build, Unit Test & Dockerized Reqnroll E2E Suite
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -44,10 +44,25 @@ jobs:
 
       - name: Run Unit Tests
         run: >
-          dotnet test "${{ env.SOLUTION_PATH }}"
+          dotnet test tests/OrderFulfillment.UnitTests/OrderFulfillment.UnitTests.csproj
           --no-build
           --configuration ${{ env.BUILD_CONFIGURATION }}
           --verbosity normal
 
-      - name: Verify All Docker Compose Images Build
-        run: docker compose -f "${{ env.COMPOSE_FILE }}" build
+      # The provisioner exits successfully before the tests. Only the test runner should end the suite.
+      - name: Run all Reqnroll scenarios in one Compose session
+        timeout-minutes: 10
+        run: >
+          docker compose -f "${{ env.COMPOSE_FILE }}"
+          --profile test
+          run --build --rm -T test-runner
+
+      - name: Dump Container Logs on Failure
+        if: failure()
+        run: |
+          docker compose --profile test ps -a
+          docker compose --profile test logs --timestamps --no-color
+
+      - name: Remove E2E containers and volumes
+        if: always()
+        run: docker compose -f "${{ env.COMPOSE_FILE }}" --profile test down -v

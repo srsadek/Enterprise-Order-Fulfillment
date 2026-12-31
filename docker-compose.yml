@@ -38,7 +38,20 @@ services:
       dockerfile: src/OrderIngest.Api/Dockerfile
     ports:
       - "5000:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          grep -q '^HTTP/.* 200' <&3
+      interval: 2s
+      timeout: 3s
+      retries: 15
     environment:
+      - ASPNETCORE_ENVIRONMENT=Testing
       - ASPNETCORE_URLS=http://+:8080
       - GCP_PROJECT_ID=local-enterprise-project
       - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
@@ -70,3 +83,24 @@ services:
     depends_on:
       emulator-provisioner:
         condition: service_completed_successfully
+
+  test-runner:
+    build:
+      context: .
+      dockerfile: tests/OrderFulfillment.Specs/Dockerfile
+    profiles: ["test"]
+    environment:
+      - API_BASE_URL=http://order-ingest-api:8080
+      - GCP_PROJECT_ID=local-enterprise-project
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - SPANNER_EMULATOR_HOST=spanner-emulator:9010
+      - TEST_ENVIRONMENT=Local
+    depends_on:
+      emulator-provisioner:
+        condition: service_completed_successfully
+      order-ingest-api:
+        condition: service_healthy
+      order-processor-worker:
+        condition: service_started
+      inventory-reservation-worker:
+        condition: service_started

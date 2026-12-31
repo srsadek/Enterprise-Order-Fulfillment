@@ -4,6 +4,7 @@ namespace OrderFulfillment.UnitTests;
 
 public sealed class GcpTopologyTests
 {
+    /// <summary>Checks the default emulator project.</summary>
     [Fact]
     public void GetSpannerConnectionString_UsesDefaultProjectId_WhenOmitted()
     {
@@ -14,6 +15,7 @@ public sealed class GcpTopologyTests
             connectionString);
     }
 
+    /// <summary>Checks that an explicit project overrides the default.</summary>
     [Fact]
     public void GetSpannerConnectionString_UsesCustomProjectId_WhenProvided()
     {

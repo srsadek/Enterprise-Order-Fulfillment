@@ -3,8 +3,10 @@ using InventoryReservation.Worker.Services;
 
 namespace InventoryReservation.Worker.Workers;
 
-public sealed class InventorySubscriptionWorker(SubscriberClient subscriberClient,InventoryReservationHandler handler,ILogger<InventorySubscriptionWorker> logger) : BackgroundService
+public sealed class InventorySubscriptionWorker(SubscriberClient subscriberClient, InventoryReservationHandler handler,
+    ILogger<InventorySubscriptionWorker> logger) : BackgroundService
 {
+    /// <summary>Listens for order confirmations and passes each message to the reservation handler.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("InventorySubscriptionWorker listening on {Subscription}...",
@@ -13,6 +15,7 @@ public sealed class InventorySubscriptionWorker(SubscriberClient subscriberClien
         await subscriberClient.StartAsync((message, token) => handler.HandleMessageAsync(message, token));
     }
 
+    /// <summary>Stops pulling messages and waits for in-flight handlers to finish.</summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         logger.LogInformation("Gracefully shutting down InventorySubscriptionWorker...");
@@ -20,7 +23,7 @@ public sealed class InventorySubscriptionWorker(SubscriberClient subscriberClien
         {
             Mode = SubscriberClient.ShutdownMode.WaitForProcessing
         };
-        await subscriberClient.StopAsync(shutdownOptions,cancellationToken);
+        await subscriberClient.StopAsync(shutdownOptions, cancellationToken);
         await base.StopAsync(cancellationToken);
     }
 }
