@@ -123,7 +123,7 @@ Configured in `GcpTopology` with default project ID `local-enterprise-project`:
 
 1. **Clone the repository and navigate to the solution root:**
    ```bash
-   git clone <your-repo-url>
+   git clone https://github.com/srsadek/Enterprise-Order-Fulfillment.git
    cd enterprise-order-fulfillment
    ```
 
