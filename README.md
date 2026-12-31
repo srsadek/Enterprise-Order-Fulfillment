@@ -233,10 +233,10 @@ To run another scenario, select it in Visual Studio Test Explorer or use `--list
 
 ### Run the full suite in Docker
 
-GitHub Actions runs the services and all 13 scenarios in containers. To reproduce that run locally, use the test profile.
+One Compose run starts the dependencies and runs all 13 scenarios in a single test container. The provisioner exits after setup. The emulators, API and workers stay available until cleanup. GitHub Actions uses the test runner exit code and always runs the cleanup step. To reproduce the run locally, use the first command and then clean up with the second.
 
 ```bash
-docker compose --profile test up --build --abort-on-container-exit --exit-code-from test-runner
+docker compose --profile test run --build --rm -T test-runner
 docker compose --profile test down -v
 ```
 

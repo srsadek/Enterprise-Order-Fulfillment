@@ -44,22 +44,25 @@ jobs:
 
       - name: Run Unit Tests
         run: >
-          dotnet test "${{ env.SOLUTION_PATH }}"
+          dotnet test tests/OrderFulfillment.UnitTests/OrderFulfillment.UnitTests.csproj
           --no-build
           --configuration ${{ env.BUILD_CONFIGURATION }}
-          --filter "Category!=e2e"
           --verbosity normal
 
-      - name: Run Dockerized Reqnroll E2E Test Suite
+      # The provisioner exits successfully before the tests. Only the test runner should end the suite.
+      - name: Run all Reqnroll scenarios in one Compose session
+        timeout-minutes: 10
         run: >
           docker compose -f "${{ env.COMPOSE_FILE }}"
           --profile test
-          up --build --abort-on-container-exit --exit-code-from test-runner
+          run --build --rm -T test-runner
 
       - name: Dump Container Logs on Failure
         if: failure()
-        run: docker compose -f "${{ env.COMPOSE_FILE }}" --profile test logs
+        run: |
+          docker compose --profile test ps -a
+          docker compose --profile test logs --timestamps --no-color
 
-      - name: Teardown Docker Cluster
+      - name: Remove E2E containers and volumes
         if: always()
         run: docker compose -f "${{ env.COMPOSE_FILE }}" --profile test down -v
