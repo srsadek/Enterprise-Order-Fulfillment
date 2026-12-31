@@ -12,6 +12,7 @@
     <Project Path="src/Shared.Data/Shared.Data.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/OrderFulfillment.Specs/OrderFulfillment.Specs.csproj" Id="0abca078-ce5f-4f6b-83c0-e119a4f2221f" />
     <Project Path="tests/OrderFulfillment.UnitTests/OrderFulfillment.UnitTests.csproj" />
   </Folder>
 </Solution>
