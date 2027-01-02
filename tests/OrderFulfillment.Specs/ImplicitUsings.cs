@@ -8,3 +8,4 @@ global using OrderFulfillment.Specs.Models.Events;
 global using OrderFulfillment.Specs.Models.Requests;
 global using OrderFulfillment.Specs.Models.Responses;
 global using OrderFulfillment.Specs.Utilities;
+global using OrderFulfillment.Specs.Reporting;

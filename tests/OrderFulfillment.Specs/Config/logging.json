@@ -1,0 +1,48 @@
+{
+  "SensitiveFields": [
+    "password",
+    "pin",
+    "customerId",
+    "rawPayload",
+    "token",
+    "accessToken",
+    "refreshToken",
+    "clientSecret",
+    "apiKey",
+    "customerEmail",
+    "email",
+    "phoneNumber",
+    "address",
+    "shippingAddress",
+    "creditCard",
+    "cardNumber",
+    "cvv",
+    "ssn"
+  ],
+  "SensitiveHeaders": [
+    "Authorization",
+    "Cookie",
+    "Set-Cookie",
+    "X-API-Key",
+    "Proxy-Authorization"
+  ],
+  "AllowedHeaders": [
+    "X-Correlation-ID",
+    "Content-Type",
+    "Content-Length",
+    "Accept",
+    "Date"
+  ],
+  "AllowedFields": [
+    "OrderId",
+    "CorrelationId",
+    "Status",
+    "StatusCode",
+    "Quantity",
+    "DurationMs",
+    "Attempts",
+    "MessageId",
+    "RetryCount"
+  ],
+  "MaskValue": "***REDACTED***"
+}

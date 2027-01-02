@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -16,8 +17,17 @@ public sealed class OrderApiClient
         };
         request.Headers.Add("X-Correlation-ID", correlationId);
 
+        AllureLogger.Json("POST /api/orders - Request", payload);
+        AllureLogger.Headers("Request Headers", request.Headers);
+
+        var stopwatch = Stopwatch.StartNew();
         using var response = await Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
+        stopwatch.Stop();
+
+        AllureLogger.Json("POST /api/orders - Response", body);
+        AllureLogger.Headers("Response Headers", response.Headers);
+        AllureLogger.Info($"HTTP {(int)response.StatusCode} - {stopwatch.ElapsedMilliseconds} ms");
 
         string? orderId = null;
         if (response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(body))
@@ -38,7 +48,11 @@ public sealed class OrderApiClient
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            AllureLogger.Error($"GET /api/orders failed with HTTP {(int)response.StatusCode}");
+            response.EnsureSuccessStatusCode();
+        }
 
         return await response.Content.ReadFromJsonAsync<OrderStatusSnapshot>();
     }

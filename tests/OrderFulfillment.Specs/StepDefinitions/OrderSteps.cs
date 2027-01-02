@@ -108,12 +108,17 @@ public sealed class OrderSteps(OrderTestContext context, OrderApiClient api)
             await WaitForStatusAsync(id, expectedStatus);
     }
 
-    private Task<OrderStatusSnapshot> WaitForStatusAsync(string orderId, string expectedStatus) =>
-        AsyncPoller.WaitUntilAsync(
+    private async Task<OrderStatusSnapshot> WaitForStatusAsync(string orderId, string expectedStatus)
+    {
+        var order = await AsyncPoller.WaitUntilAsync(
             probe: () => api.GetOrderStatusAsync(orderId),
             predicate: order => order.Status == expectedStatus,
             timeout: TimeSpan.FromSeconds(25),
             description: $"order {orderId} to reach {expectedStatus}");
+
+        AllureLogger.Json("GET /api/orders - Final order status", order);
+        return order;
+    }
 
     /// <summary>Checks the reservation status for the requested SKU.</summary>
     [Then(@"the order should record a ""(.*)"" reservation for ""(.*)""")]
