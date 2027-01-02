@@ -12,6 +12,7 @@ public sealed class PubSubClient
     /// <summary>Sends the supplied payload and attributes to the configured order submission topic.</summary>
     public async Task PublishRawMessageAsync(string payload, IDictionary<string, string>? attributes = null)
     {
+        AllureLogger.Json("Pub/Sub submission", payload);
         var publisher = await PubSubClientFactory.CreatePublisherAsync();
 
         try
@@ -29,7 +30,14 @@ public sealed class PubSubClient
                 }
             }
 
-            await publisher.PublishAsync(message);
+            var messageId = await publisher.PublishAsync(message);
+            AllureLogger.Json("Pub/Sub publish receipt", new
+            {
+                Topic = TestConfig.SubmittedTopic,
+                MessageId = messageId,
+                CorrelationId = message.Attributes.GetValueOrDefault("correlationId"),
+                OrderId = message.Attributes.GetValueOrDefault("orderId")
+            });
         }
         finally
         {
@@ -57,6 +65,14 @@ public sealed class PubSubClient
                     if (rejected is not null &&
                         string.Equals(rejected.CorrelationId, correlationId, StringComparison.Ordinal))
                     {
+                        // The rejected event may contain an untrusted raw payload.
+                        AllureLogger.Json("Matched dead-letter event", new
+                        {
+                            Subscription = subscriptionId,
+                            rejected.OrderId,
+                            rejected.CorrelationId,
+                            rejected.RejectedAtUtc
+                        });
                         await subscriber.AcknowledgeAsync(subName, new[] { item.AckId });
                         return rejected;
                     }

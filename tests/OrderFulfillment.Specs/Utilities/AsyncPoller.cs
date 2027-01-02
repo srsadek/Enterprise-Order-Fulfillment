@@ -11,20 +11,37 @@ public static class AsyncPoller
         var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(20);
         var effectiveInterval = interval ?? TimeSpan.FromMilliseconds(250);
         var stopwatch = Stopwatch.StartNew();
-        T? lastValue = default;
+        var attempts = 0;
+        var outcome = "Interrupted";
 
-        while (stopwatch.Elapsed < effectiveTimeout)
+        try
         {
-            lastValue = await probe();
-            if (lastValue is not null && predicate(lastValue))
+            while (stopwatch.Elapsed < effectiveTimeout)
             {
-                return lastValue;
+                attempts++;
+                var value = await probe();
+                if (value is not null && predicate(value))
+                {
+                    outcome = "Matched";
+                    return value;
+                }
+
+                await Task.Delay(effectiveInterval);
             }
 
-            await Task.Delay(effectiveInterval);
+            outcome = "Timed out";
+            throw new TimeoutException($"Timed out after {effectiveTimeout.TotalSeconds:F1}s waiting for {description ?? "condition"}.");
         }
-
-        throw new TimeoutException(
-            $"Timed out after {effectiveTimeout.TotalSeconds:F1}s waiting for {description ?? "condition"}. Last observed value: {lastValue}");
+        finally
+        {
+            // One attachment per wait, including when the probe throws.
+            AllureLogger.Json("Polling summary", new
+            {
+                Condition = description,
+                Attempts = attempts,
+                DurationMs = stopwatch.ElapsedMilliseconds,
+                Status = outcome
+            });
+        }
     }
 }

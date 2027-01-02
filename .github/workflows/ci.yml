@@ -1,10 +1,15 @@
-name: Enterprise Order Fullfillment CI Pipeline
+name: Enterprise Order Fulfillment CI Pipeline
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,6 +21,7 @@ env:
   SOLUTION_PATH: './EnterpriseOrderFulfillment.slnx'
   COMPOSE_FILE: './docker-compose.yml'
   BUILD_CONFIGURATION: 'Release'
+  HISTORY_NAME: allure-history-local-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || 'manual' }}
 
 jobs:
   build-test-docker:
@@ -51,11 +57,93 @@ jobs:
 
       # The provisioner exits successfully before the tests. Only the test runner should end the suite.
       - name: Run all Reqnroll scenarios in one Compose session
+        id: e2e
         timeout-minutes: 10
-        run: >
-          docker compose -f "${{ env.COMPOSE_FILE }}"
-          --profile test
-          run --build --rm -T test-runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/allure-raw"
+          docker compose --profile test run --build --rm -T \
+            -v "$RUNNER_TEMP/allure-raw:/src/tests/OrderFulfillment.Specs/bin/Release/net8.0/allure-results" \
+            test-runner
+
+      # Docker may own the raw files. Normalize scenario titles only in a runner-owned copy.
+      - name: Prepare writable Allure results
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/allure-results"
+          cp -R --no-preserve=mode,ownership "$RUNNER_TEMP/allure-raw/." "$RUNNER_TEMP/allure-results/"
+
+      - name: Set up Node.js for Allure
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Restore Allure history for this PR or main
+        id: history
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Manual runs on main share its push history. Keep other branches and PRs separate.
+          scope="workflow_dispatch:$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then scope=main; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then scope=pull_request; fi
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$HISTORY_NAME&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
+          for run in $previous; do
+            if [[ "$run" == "$GITHUB_RUN_ID" ]]; then continue; fi
+            source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '
+              select(.path == ".github/workflows/ci.yml") |
+              if .event == "pull_request" then .event
+              elif .head_branch == "main" then "main"
+              else .event + ":" + .head_branch end')
+            if [[ "$source" == "$scope" ]]; then
+              gh run download "$run" --name "$HISTORY_NAME" --dir "$RUNNER_TEMP/history"
+              echo "Restored $HISTORY_NAME from run $run"
+              break
+            fi
+          done
+          node .github/scripts/allure-history.mjs prepare
+
+      - name: Generate standalone Allure report
+        id: report
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        run: |
+          if ! compgen -G "$RUNNER_TEMP/allure-results/*-result.json" > /dev/null; then
+            echo "::error::No Allure scenario results found. Check the test runner logs."
+            exit 1
+          fi
+          npx --yes allure@3.34.1 awesome "$RUNNER_TEMP/allure-results" --group-by feature --single-file \
+            --history-path "$RUNNER_TEMP/history/history.jsonl" --output "$RUNNER_TEMP/allure-report"
+          mv "$RUNNER_TEMP/allure-report/index.html" "$RUNNER_TEMP/Allure-E2E.html"
+
+      - name: Save updated Allure history
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && steps.report.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.HISTORY_NAME }}
+          path: ${{ runner.temp }}/history/history.jsonl
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Allure HTML
+        id: upload
+        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Allure-E2E.html
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Show E2E results
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
+        env:
+          REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: node .github/scripts/allure-history.mjs summary >> "$GITHUB_STEP_SUMMARY"
 
       - name: Dump Container Logs on Failure
         if: failure()

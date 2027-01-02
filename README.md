@@ -1,4 +1,4 @@
-[![Enterprise Order Fulfillment CI Pipeline](https://github.com/srsadek/Enterprise-Order-Fulfillment-/actions/workflows/ci.yml/badge.svg)](https://github.com/srsadek/Enterprise-Order-Fulfillment-/actions/workflows/ci.yml)
+[![Enterprise Order Fulfillment CI Pipeline](https://github.com/srsadek/Enterprise-Order-Fulfillment/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/srsadek/Enterprise-Order-Fulfillment/actions/workflows/ci.yml)
 
 # Enterprise Order Fulfillment — Event-Driven .NET & GCP Quality Engineering Showcase
 
@@ -239,6 +239,31 @@ One Compose run starts the dependencies and runs all 13 scenarios in a single te
 docker compose --profile test run --build --rm -T test-runner
 docker compose --profile test down -v
 ```
+
+### Allure reports
+
+![Local Allure run showing 13 passing scenarios across six feature groups](docs/allure-overview.png)
+
+To run the suite without a commit, open [Actions](https://github.com/srsadek/Enterprise-Order-Fulfillment/actions/workflows/ci.yml), choose **Run workflow**, select **main** and confirm. Wait for the run to finish before starting another comparison.
+
+Open the GitHub Actions run summary and download `Allure-E2E.html`. Open it in a browser to inspect scenario steps and attachments. A failed test still produces a report if Reqnroll wrote results. The workflow requests 30 days of artifact retention.
+
+For a local Debug run from Visual Studio Test Explorer, use Allure 3 from the repository root.
+
+```powershell
+$output = "tests/OrderFulfillment.Specs/bin/Debug/net8.0"
+allure awesome "$output/allure-results" --single-file --output "$output/allure-standalone"
+```
+
+Open `index.html` in the output folder. Move old results aside before a new test run to avoid grouping earlier executions as retries. Use synthetic data for local and CI runs. Review attachments and exception traces before sharing a report.
+
+#### Comparing runs
+
+Manual runs on `main` share history with pushes to `main`. Each pull request and manually selected branch has separate history. The first run establishes a baseline. Later runs restore the latest available history artifact, drop entries older than 30 days and append the current results, including failures. The HTML report includes Allure trends. The Actions summary shows each scenario's final outcome counts, with retries counted once per run.
+
+The workflow saves `history.jsonl` in the `allure-history-local-main`, `allure-history-local-<PR number>` or `allure-history-local-manual` artifact. Keep this artifact for continuity. If it expires or is deleted and no earlier artifact remains, the next run starts a new history. Cancelled runs and runs without results do not add entries.
+
+To try history locally, add `--history-path "$output/history.jsonl"` to the command above. Keep that file between runs and generate a report once per fresh set of results.
 
 ### Run against Dev, QA or Staging
 
