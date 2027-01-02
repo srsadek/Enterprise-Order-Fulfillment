@@ -1,6 +1,7 @@
-name: Enterprise Order Fullfillment CI Pipeline
+name: Enterprise Order Fulfillment CI Pipeline
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
@@ -20,7 +21,7 @@ env:
   SOLUTION_PATH: './EnterpriseOrderFulfillment.slnx'
   COMPOSE_FILE: './docker-compose.yml'
   BUILD_CONFIGURATION: 'Release'
-  HISTORY_NAME: allure-history-local-${{ github.event.pull_request.number || 'main' }}
+  HISTORY_NAME: allure-history-local-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || 'manual' }}
 
 jobs:
   build-test-docker:
@@ -84,13 +85,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Failed suites have useful history too. Only restore from this workflow and trigger.
+          # Manual runs on main share its push history. Keep other branches and PRs separate.
+          scope="workflow_dispatch:$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then scope=main; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then scope=pull_request; fi
           previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$HISTORY_NAME&per_page=100" \
             --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
           for run in $previous; do
             if [[ "$run" == "$GITHUB_RUN_ID" ]]; then continue; fi
-            source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.event + ":" + .path')
-            if [[ "$source" == "$GITHUB_EVENT_NAME:.github/workflows/ci.yml" ]]; then
+            source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '
+              select(.path == ".github/workflows/ci.yml") |
+              if .event == "pull_request" then .event
+              elif .head_branch == "main" then "main"
+              else .event + ":" + .head_branch end')
+            if [[ "$source" == "$scope" ]]; then
               gh run download "$run" --name "$HISTORY_NAME" --dir "$RUNNER_TEMP/history"
               echo "Restored $HISTORY_NAME from run $run"
               break
@@ -106,7 +114,7 @@ jobs:
             echo "::error::No Allure scenario results found. Check the test runner logs."
             exit 1
           fi
-          npx --yes allure@3.34.1 awesome "$RUNNER_TEMP/allure-results" --single-file \
+          npx --yes allure@3.34.1 awesome "$RUNNER_TEMP/allure-results" --group-by feature --single-file \
             --history-path "$RUNNER_TEMP/history/history.jsonl" --output "$RUNNER_TEMP/allure-report"
           mv "$RUNNER_TEMP/allure-report/index.html" "$RUNNER_TEMP/Allure-E2E.html"
 
