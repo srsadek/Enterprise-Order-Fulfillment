@@ -59,10 +59,17 @@ jobs:
         id: e2e
         timeout-minutes: 10
         run: |
-          mkdir -p "$RUNNER_TEMP/allure-results"
+          mkdir -p "$RUNNER_TEMP/allure-raw"
           docker compose --profile test run --build --rm -T \
-            -v "$RUNNER_TEMP/allure-results:/src/tests/OrderFulfillment.Specs/bin/Release/net8.0/allure-results" \
+            -v "$RUNNER_TEMP/allure-raw:/src/tests/OrderFulfillment.Specs/bin/Release/net8.0/allure-results" \
             test-runner
+
+      # Docker may own the raw files. Normalize scenario titles only in a runner-owned copy.
+      - name: Prepare writable Allure results
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/allure-results"
+          cp -R --no-preserve=mode,ownership "$RUNNER_TEMP/allure-raw/." "$RUNNER_TEMP/allure-results/"
 
       - name: Set up Node.js for Allure
         if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
